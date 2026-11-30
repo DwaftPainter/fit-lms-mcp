@@ -1,6 +1,9 @@
 import assert from "node:assert/strict";
 import { createServer } from "node:http";
 import { once } from "node:events";
+import { mkdtemp, readFile, readdir, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { basename, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import test from "node:test";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -10,6 +13,11 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
   let expired = false;
   let empty = false;
   let requests = 0;
+  let fileRequests = 0;
+  let fileMode = "ok";
+  const fileBytes = Buffer.from([0x25, 0x50, 0x44, 0x46, 0x00, 0x80, 0xff]);
+  const downloadDir = await mkdtemp(join(tmpdir(), "fit-lms-mcp-test-"));
+  t.after(() => rm(downloadDir, { recursive: true, force: true }));
   const server = createServer(async (request, response) => {
     requests++;
     assert.equal(request.headers.cookie, "MoodleSession=synthetic-session");
@@ -46,8 +54,13 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
     }
     if (url.pathname.endsWith("/mod/forum/view.php")) {
       assert.equal(url.searchParams.get("s"), "10");
+      const site = url.searchParams.get("id") === "1";
+      const id = site ? 81 : 80;
       const rows = url.searchParams.get("page") === "0" ? `<table class="discussion-list"><tbody>
-        <tr data-region="discussion-list-item" data-discussionid="80" data-forumid="18"><th class="topic"><a href="discuss.php?d=80">Exam announcement</a></th></tr>
+        <tr data-region="discussion-list-item" data-discussionid="${id}" data-forumid="${site ? "" : "18"}">
+          <th class="topic"><a href="discuss.php?d=${id}">Exam announcement</a></th>
+          ${site ? '<td><a data-type="favorite-toggle" data-forumid="1" data-discussionid="81">Star</a></td>' : ""}
+        </tr>
       </tbody></table>` : '<div class="forumnodiscuss">No announcements</div>';
       response.setHeader("content-type", "text/html");
       response.end(`<body id="page-mod-forum-view" class="forumtype-news"><main id="region-main">${rows}</main>`);
@@ -57,6 +70,32 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
       assert.equal(url.searchParams.get("forceview"), "1");
       response.setHeader("content-type", "text/html");
       response.end(`<body id="page-mod-resource-view"><main id="region-main"><div class="resourceworkaround"><a href="${baseUrl}/pluginfile.php/8/mod_resource/content/1/exam.pdf">Download</a></div></main>`);
+      return;
+    }
+    if (url.pathname.includes("/pluginfile.php")) {
+      fileRequests++;
+      assert.equal(url.searchParams.get("forcedownload"), "1");
+      assert.equal(url.searchParams.has("sesskey"), false);
+      if (fileMode === "redirect") {
+        response.writeHead(302, { location: `${baseUrl}/unexpected-redirect` }).end();
+        return;
+      }
+      if (fileMode === "html") {
+        response.writeHead(200, { "content-type": "text/html" }).end("<html>Sign in</html>");
+        return;
+      }
+      response.setHeader("content-type", "application/pdf");
+      response.setHeader("content-disposition", "attachment; filename=ignored.pdf");
+      if (fileMode === "oversized") {
+        response.writeHead(200, { "content-length": 101 * 1024 * 1024 }).end();
+        return;
+      }
+      if (fileMode === "interrupted") {
+        response.writeHead(200, { "content-length": fileBytes.length + 1 });
+        response.write(fileBytes, () => response.destroy());
+        return;
+      }
+      response.end(fileBytes);
       return;
     }
     assert.equal(request.method, "POST");
@@ -72,8 +111,24 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
     if (call.methodname === "core_course_get_enrolled_courses_by_timeline_classification") {
       data = { courses: empty ? [] : [{ id: 7, fullname: "Example course" }], nextoffset: 0 };
     } else if (call.methodname === "mod_forum_get_discussion_posts") {
-      assert.deepEqual(call.args, { discussionid: 80 });
-      data = { courseid: 7, forumid: 18, posts: [{ discussionid: 80, hasparent: false, isdeleted: false, capabilities: { view: true }, subject: "Exam announcement", message: "<p>Check the guide.</p>" }] };
+      const id = call.args.discussionid;
+      const post = { id: 102, discussionid: id, hasparent: false, isdeleted: false, capabilities: { view: true },
+        subject: "Exam announcement", message: "<p>Check the guide.</p>" };
+      if (id === 81) {
+        assert.equal(call.args.includeinlineattachments, true);
+        post.attachments = [
+          { filename: "Exam guide.pdf", url: `${baseUrl}/pluginfile.php/24/mod_forum/attachment/102/Exam%20guide.pdf?forcedownload=1&sesskey=private`, filesize: fileBytes.length },
+          { filename: "External.pdf", url: "https://outside.example/pluginfile.php/24/mod_forum/attachment/102/external.pdf" },
+          { filename: "Wrong post.pdf", url: `${baseUrl}/pluginfile.php/24/mod_forum/attachment/103/wrong.pdf` },
+        ];
+        post.messageinlinefiles = [
+          { filename: "Map.pdf", url: `${baseUrl}/pluginfile.php?file=%2F24%2Fmod_forum%2Fpost%2F102%2FMap.pdf` },
+        ];
+        data = { courseid: 1, forumid: 1, posts: [post] };
+      } else {
+        assert.equal(id, 80);
+        data = { courseid: 7, forumid: 18, posts: [post] };
+      }
     } else {
       assert.equal(call.methodname, "core_calendar_get_action_events_by_timesort");
       data = { events: empty || call.args.aftereventid ? [] : [{
@@ -91,7 +146,7 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
   const transport = new StdioClientTransport({
     command: process.execPath,
     args: [fileURLToPath(new URL("../../dist/index.js", import.meta.url))],
-    env: { LMS_BASE_URL: baseUrl, LMS_MOODLE_SESSION: "synthetic-session", LMS_MOODLE_SESSKEY: "synthetic-key", TIMEOUT_MS: "2000" },
+    env: { LMS_BASE_URL: baseUrl, LMS_MOODLE_SESSION: "synthetic-session", LMS_MOODLE_SESSKEY: "synthetic-key", TIMEOUT_MS: "2000", LMS_DOWNLOAD_DIR: downloadDir },
     stderr: "pipe",
   });
   transport.stderr?.resume();
@@ -102,7 +157,7 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
   });
   await client.connect(transport);
   const tools = await client.listTools();
-  assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ["assignments", "deadlines", "get_assignment_detail", "get_course_announcements", "get_course_assignments", "get_course_contents", "get_material_detail", "get_my_courses", "get_upcoming_deadlines"]);
+  assert.deepEqual(tools.tools.map(tool => tool.name).sort(), ["assignments", "deadlines", "download_announcement_attachment", "get_assignment_detail", "get_course_announcements", "get_course_assignments", "get_course_contents", "get_material_detail", "get_my_courses", "get_site_announcements", "get_upcoming_deadlines"]);
   assert.equal(tools.tools.find(tool => tool.name === "deadlines").inputSchema.properties.from.type, "string");
   for (const [name, args] of [["get_my_courses", {}], ["assignments", { courseId: 7 }], ["deadlines", { from: "2020-01-01T00:00:00Z" }]]) {
     const result = await client.callTool({ name, arguments: args });
@@ -154,6 +209,43 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
   const nextPage = await client.callTool({ name: "get_course_announcements", arguments: { courseId: 7, page: 1 } });
   assert.notEqual(nextPage.isError, true);
   assert.deepEqual(JSON.parse(nextPage.content[0].text), []);
+  const siteAnnouncements = await client.callTool({ name: "get_site_announcements", arguments: {} });
+  assert.notEqual(siteAnnouncements.isError, true, siteAnnouncements.content[0].text);
+  const attachmentUrl = `${baseUrl}/pluginfile.php/24/mod_forum/attachment/102/Exam%20guide.pdf?forcedownload=1`;
+  const inlineUrl = `${baseUrl}/pluginfile.php?file=%2F24%2Fmod_forum%2Fpost%2F102%2FMap.pdf`;
+  assert.deepEqual(JSON.parse(siteAnnouncements.content[0].text), [{
+    id: 81, title: "Exam announcement", messageText: "Check the guide.", url: `${baseUrl}/mod/forum/discuss.php?d=81`,
+    attachments: [{ name: "Exam guide.pdf", url: attachmentUrl, sizeBytes: fileBytes.length }, { name: "Map.pdf", url: inlineUrl }],
+  }]);
+  const siteNextPage = await client.callTool({ name: "get_site_announcements", arguments: { page: 1 } });
+  assert.notEqual(siteNextPage.isError, true);
+  assert.deepEqual(JSON.parse(siteNextPage.content[0].text), []);
+  const download = (discussionId, fileUrl) => client.callTool({
+    name: "download_announcement_attachment", arguments: { discussionId, fileUrl },
+  });
+  assert.equal((await download(80)).isError, true, "reject a course forum discussion");
+  assert.equal((await download(81)).isError, true, "require a selection for multiple files");
+  assert.equal((await download(81, "https://outside.example/file.pdf")).isError, true);
+  assert.equal(fileRequests, 0, "file requests require a selection from the site announcement");
+  const downloads = await Promise.all([download(81, attachmentUrl), download(81, attachmentUrl), download(81, inlineUrl)]);
+  const paths = [];
+  for (const [index, result] of downloads.entries()) {
+    assert.notEqual(result.isError, true, result.content[0].text);
+    const data = JSON.parse(result.content[0].text);
+    assert.equal(data.discussionId, 81);
+    assert.equal(data.sizeBytes, fileBytes.length);
+    assert.equal(basename(data.path), index === 2 ? "Map.pdf" : "Exam guide.pdf");
+    assert.deepEqual(await readFile(data.path), fileBytes);
+    paths.push(data.path);
+  }
+  assert.equal(new Set(paths).size, 3, "concurrent downloads use separate paths");
+  const saved = (await readdir(downloadDir)).sort();
+  for (const mode of ["redirect", "html", "oversized", "interrupted"]) {
+    fileMode = mode;
+    assert.equal((await download(81, attachmentUrl)).isError, true, `must reject ${mode} responses`);
+    assert.deepEqual((await readdir(downloadDir)).sort(), saved, "failure cleans up its output directory");
+  }
+  fileMode = "ok";
   const material = await client.callTool({ name: "get_material_detail", arguments: { courseId: 7, courseModuleId: 44 } });
   assert.notEqual(material.isError, true);
   assert.deepEqual(JSON.parse(material.content[0].text), {

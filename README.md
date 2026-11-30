@@ -72,6 +72,7 @@ For use via `npx`, create `~/.fit-lms-mcp/.env` with the settings below and rest
 | `LMS_PASSWORD` | Password for automatic login (Option 1; automatically logs in and refreshes expired sessions) |
 | `TIMEOUT_MS` | Optional request timeout in milliseconds (default: `5000`, maximum: `2147483647`) |
 | `LMS_CACHE_TTL_MS` | Optional course metadata cache lifetime in milliseconds (default `900000`, maximum `2147483647`, `0` disables caching) |
+| `LMS_DOWNLOAD_DIR` | Optional local directory for announcement downloads. Defaults to `~/Downloads/fit-lms` on the MCP server. |
 | `LMS_MOODLE_SESSION` | MoodleSession cookie value (Option 2 - Manual legacy session) |
 | `LMS_MOODLE_SESSKEY` | sesskey query parameter from the same session (Option 2 - Manual legacy session) |
 
@@ -217,9 +218,13 @@ For OpenCode, use these values as a single command array. For Codex, use them as
 | `get_upcoming_deadlines` | Optional `daysAhead` (1–365, default **7**), `includePast` (default false), `from`, `to`, `courseId` | Due events sorted in ascending order by due date, with verified course module ID and direct submission link |
 | `get_course_contents` | Required positive integer `courseId` and optional boolean `bypassCache` | Course sections, module structure, activity titles, and resource metadata (excludes hidden/restricted items) |
 | `get_course_announcements` | Required positive integer `courseId`, optional zero-based `page` (default **0**) | Up to 10 visible announcements in Moodle forum order, with title, message text, discussion link, and author and timestamp when available |
+| `get_site_announcements` | Optional zero-based `page` (default **0**) | Up to 10 posts per page from the [FIT site Announcements forum](https://lms.fit.hanu.vn/mod/forum/view.php?id=1), with discussion ID, title, message text, author, timestamp, discussion link, and Moodle-hosted attachments |
+| `download_announcement_attachment` | Required `discussionId` from `get_site_announcements`. Pass the attachment's exact `fileUrl` when there are multiple files. | Saves one file of up to 100 MiB and returns the local path, filename, and byte count |
 | `get_material_detail` | Required positive integers `courseId` and `courseModuleId` from `get_course_contents` | Name, type, Moodle link, and available details for File, Folder, Page, and URL modules, including file names and links, page text, or the destination URL |
 
 Moodle may log the activity view or apply its view-based completion settings when the server reads an announcement forum or material page. Material lookups read metadata and page text without downloading files or opening external destinations.
+
+Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer.
 
 Course lists and course contents are cached in memory for 15 minutes by default. Pass `bypassCache: true` to refresh from Moodle immediately after an enrollment or material change. Deadlines, submission status, announcements, and material details are fetched live.
 
@@ -258,6 +263,8 @@ Once connected to your AI assistant, you can ask:
 - "Show all assignments and upcoming deadlines for the next 7 days."
 - "What topics and materials are in course 660?"
 - "Show the announcements for course 660."
+- "Show the latest announcements on the FIT LMS homepage."
+- "Download the PDF attached to the semester registration announcement."
 - "Open the details of the exam guide listed in course 660."
 
 ---
