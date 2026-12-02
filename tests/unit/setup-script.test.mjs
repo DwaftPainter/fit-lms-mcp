@@ -4,6 +4,7 @@ import os from "node:os";
 import path from "node:path";
 import readline from "node:readline";
 import test from "node:test";
+import { parseEnv } from "node:util";
 import childProcess, { execFileSync } from "node:child_process";
 import {
   serializeEnvValue,
@@ -193,6 +194,76 @@ test("runSetup is exported and callable", () => {
   assert.equal(typeof runSetup, "function");
 });
 
+test("saveEnvFile preserves Windows directory components that resemble dotenv escapes", (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fit-setup-windows-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(os, "platform", () => "win32");
+  const envPath = path.join(dir, ".env");
+  const downloadDir = "C:\\new\\student's reports";
+  saveEnvFile(envPath, { baseUrl: "https://lms.fit.hanu.vn", timeoutMs: "5000", downloadDir, username: "student", password: "test" });
+
+  const savedDir = parseEnv(fs.readFileSync(envPath, "utf8")).LMS_DOWNLOAD_DIR;
+  assert.equal(path.win32.normalize(savedDir), downloadDir);
+});
+
+test("runSetup saves the chosen download directory and keeps it on Enter when run again", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fit-setup-downloads-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(os, "homedir", () => dir);
+  t.mock.method(process, "cwd", () => dir);
+  t.mock.getter(process, "stdin", () => ({ isTTY: false }));
+  t.mock.method(console, "log", () => {});
+  const answers = [];
+  t.mock.method(readline, "createInterface", () => ({
+    question(_prompt, respond) { respond(answers.shift() ?? "n"); },
+    close() {},
+  }));
+  const envPath = path.join(dir, ".fit-lms-mcp", ".env");
+  const chosenDir = path.join(dir, "FIT Materials #1");
+  const readDownloadDir = () => parseEnvContent(fs.readFileSync(envPath, "utf8")).LMS_DOWNLOAD_DIR;
+
+  answers.push("", "student", "test-password", "", "~/FIT Materials #1", "n");
+  await runSetup();
+  assert.equal(readDownloadDir(), chosenDir);
+  assert.equal(fs.existsSync(chosenDir), false);
+
+  answers.push("", "", "test-password", "", "", "n");
+  await runSetup();
+  assert.equal(readDownloadDir(), chosenDir);
+});
+
+test("runSetup saves a browsed directory and offers terminal input after cancellation or failure", async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fit-setup-browse-"));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  t.mock.method(os, "homedir", () => dir);
+  t.mock.method(os, "platform", () => "darwin");
+  t.mock.method(process, "cwd", () => dir);
+  t.mock.getter(process, "stdin", () => ({ isTTY: false }));
+  t.mock.method(console, "log", () => {});
+  const answers = [];
+  const results = [[null, dir + "\n", ""], [null, "\n", ""], [{ code: "ENOENT" }, "", ""]];
+  t.mock.method(readline, "createInterface", () => ({
+    question(_prompt, respond) { respond(answers.shift() ?? "n"); },
+    close() {},
+  }));
+  const picker = t.mock.method(childProcess, "execFile", (_command, _args, _options, done) => done(...results.shift()));
+  const envPath = path.join(dir, ".fit-lms-mcp", ".env");
+  const readDownloadDir = () => parseEnvContent(fs.readFileSync(envPath, "utf8")).LMS_DOWNLOAD_DIR;
+
+  answers.push("", "student", "test-password", "", ":browse", "n");
+  await runSetup();
+  assert.equal(readDownloadDir(), dir);
+
+  answers.push("", "", "test-password", "", ":browse", "", "n");
+  await runSetup();
+  assert.equal(readDownloadDir(), dir);
+
+  answers.push("", "", "test-password", "", ":browse", "~/Manual folder", "n");
+  await runSetup();
+  assert.equal(readDownloadDir(), path.join(dir, "Manual folder"));
+  assert.equal(picker.mock.callCount(), 3);
+});
+
 test("runSetup registers the latest npm version in detected clients", async (t) => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "fit-setup-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
@@ -208,7 +279,7 @@ test("runSetup registers the latest npm version in detected clients", async (t) 
   t.mock.method(process, "cwd", () => dir);
   t.mock.getter(process, "stdin", () => ({ isTTY: false }));
   t.mock.method(console, "log", () => {});
-  const answers = ["", "student", "test-password", "", "n", "", "", "", ""];
+  const answers = ["", "student", "test-password", "", "", "n", "", "", "", ""];
   t.mock.method(readline, "createInterface", () => ({
     question(_prompt, respond) { respond(answers.shift()); },
     close() {},

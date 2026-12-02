@@ -12,7 +12,8 @@
   },
   "files": [
     "dist",
-    "scripts/setup.mjs"
+    "scripts/setup.mjs",
+    "scripts/native-path-picker.mjs"
   ],
   "keywords": [
     "mcp",

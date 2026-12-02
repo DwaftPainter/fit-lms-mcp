@@ -14,7 +14,7 @@ Cài Node.js 22 trở lên rồi chạy lệnh sau để thiết lập.
 npx -y fit-lms-mcp@latest setup
 ```
 
-Nhập mã sinh viên và mật khẩu LMS khi được hỏi. Chọn đăng ký MCP với ứng dụng AI mà setup phát hiện, rồi khởi động lại ứng dụng. Với Codex, tự động đăng ký cần lệnh `codex` trên `PATH`.
+Nhập mã sinh viên và mật khẩu LMS khi được hỏi. Đến mục **Thư mục lưu tài liệu tải xuống**, gõ `:browse` rồi nhấn Enter để mở cửa sổ chọn thư mục. Bạn cũng có thể nhập đường dẫn hoặc nhấn Enter để dùng thư mục đang hiển thị. Mặc định là `~/Downloads/fit-lms`. Chọn đăng ký MCP với ứng dụng AI mà setup phát hiện, rồi khởi động lại ứng dụng. Với Codex, tự động đăng ký cần lệnh `codex` trên `PATH`.
 
 Sau khi kết nối, thử hỏi “Tuần này mình có bài tập nào sắp đến hạn?” hoặc “Cho mình xem tài liệu của môn Cơ sở dữ liệu”.
 
@@ -40,9 +40,12 @@ npm run setup
 The interactive setup assistant will:
 
 1. Prompt for your LMS student ID and password (safely masked).
-2. Test the connection against HANU LMS immediately.
-3. Save your configuration securely with `0600` permissions to `~/.fit-lms-mcp/.env` when run via `npx`, or the workspace `.env` when run from the package root.
-4. Offer to register the MCP server with detected AI clients (**Claude Code**, **OpenCode**, **Codex**, or **Antigravity**). Automatic registration for Codex requires the `codex` CLI on your PATH.
+2. Ask where to save downloaded materials. Type `:browse` and press Enter to open the folder picker. You can also type a path or press Enter to keep the displayed directory. The default is `~/Downloads/fit-lms`.
+3. Test the connection against HANU LMS immediately.
+4. Save your configuration securely with `0600` permissions to `~/.fit-lms-mcp/.env` when run via `npx`, or the workspace `.env` when run from the package root.
+5. Offer to register the MCP server with detected AI clients (**Claude Code**, **OpenCode**, **Codex**, or **Antigravity**). Automatic registration for Codex requires the `codex` CLI on your PATH.
+
+Browsing opens an AppleScript dialog on macOS, a Windows Forms dialog on Windows, or `zenity` or `kdialog` on a Linux desktop. If you cancel or the dialog is unavailable, setup returns to terminal input.
 
 After running setup, restart your AI client. The npm configuration uses `npx -y fit-lms-mcp@latest` so npm resolves the latest stable release whenever the client starts the MCP server.
 

@@ -6,6 +6,7 @@ import os from "node:os";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
 import childProcess, { execSync } from "node:child_process";
+import { pickNativePath } from "./native-path-picker.mjs";
 
 export function serializeEnvValue(val) {
   const str = String(val ?? "");
@@ -230,11 +231,14 @@ export function ask(question, isPassword = false) {
   return isPassword ? askPassword(question) : askText(question);
 }
 
-export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, username, password }) {
+export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, downloadDir, username, password }) {
+  // Node interprets backslash escapes in double-quoted .env values.
+  const storedDownloadDir = os.platform() === "win32" ? downloadDir?.replaceAll("\\", "/") : downloadDir;
   const envContent = [
     `LMS_BASE_URL=${serializeEnvValue(baseUrl)}`,
     `TIMEOUT_MS=${serializeEnvValue(timeoutMs)}`,
     ...(cacheTtlMs === undefined ? [] : [`LMS_CACHE_TTL_MS=${serializeEnvValue(cacheTtlMs)}`]),
+    ...(storedDownloadDir === undefined ? [] : [`LMS_DOWNLOAD_DIR=${serializeEnvValue(storedDownloadDir)}`]),
     "",
     "# Auto-login credentials",
     `LMS_USERNAME=${serializeEnvValue(username)}`,
@@ -248,6 +252,26 @@ export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, username,
   } catch {
     // Ignore on filesystems without POSIX permissions
   }
+}
+
+async function askDownloadDirectory(existingDownloadDir) {
+  const defaultDownloadDir = path.join(os.homedir(), "Downloads", "fit-lms");
+  const prompt = `5. Thư mục lưu tài liệu tải xuống [${existingDownloadDir ?? defaultDownloadDir}]`;
+  console.log("\nGõ :browse rồi nhấn Enter để mở cửa sổ chọn thư mục.");
+  console.log("Bạn cũng có thể nhập đường dẫn hoặc nhấn Enter để dùng thư mục đang hiển thị.");
+  let input = await ask(`${prompt}: `);
+  if (input === ":browse") {
+    const result = await pickNativePath("directory");
+    if (result.status === "selected") return result.path;
+    const messages = {
+      cancelled: "Đã hủy chọn thư mục.",
+      unavailable: "Không mở được hộp thoại chọn thư mục.",
+      invalid: "Thư mục đã chọn không còn khả dụng.",
+    };
+    console.log(`${messages[result.status]} Nhập đường dẫn hoặc nhấn Enter để giữ thư mục hiện tại.`);
+    input = await ask(`${prompt}: `);
+  }
+  return input ? path.resolve(input.replace(/^~(?:\/|\\|$)/, () => os.homedir() + path.sep)) : existingDownloadDir;
 }
 
 export async function runSetup() {
@@ -291,6 +315,7 @@ export async function runSetup() {
   let existingUsername = "";
   let existingTimeout = "5000";
   let existingCacheTtlMs;
+  let existingDownloadDir;
 
   if (fs.existsSync(envPath)) {
     try {
@@ -299,6 +324,7 @@ export async function runSetup() {
       if (parsed.LMS_USERNAME) existingUsername = parsed.LMS_USERNAME;
       if (parsed.TIMEOUT_MS) existingTimeout = parsed.TIMEOUT_MS;
       existingCacheTtlMs = parsed.LMS_CACHE_TTL_MS;
+      existingDownloadDir = parsed.LMS_DOWNLOAD_DIR?.trim() || undefined;
     } catch {
       // Ignore read errors
     }
@@ -312,6 +338,7 @@ export async function runSetup() {
         if (parsed.LMS_USERNAME) existingUsername = parsed.LMS_USERNAME;
         if (parsed.TIMEOUT_MS) existingTimeout = parsed.TIMEOUT_MS;
         existingCacheTtlMs = parsed.LMS_CACHE_TTL_MS;
+        existingDownloadDir = parsed.LMS_DOWNLOAD_DIR?.trim() || undefined;
       } catch {
         // Ignore read errors
       }
@@ -341,6 +368,8 @@ export async function runSetup() {
   const timeoutInput = await ask(`4. Request Timeout ms [${existingTimeout}]: `);
   const timeoutMs = timeoutInput || existingTimeout;
 
+  const downloadDir = await askDownloadDirectory(existingDownloadDir);
+
   // 4. Test login if requested
   const testLoginAnswer = await ask("\nBạn có muốn kiểm tra đăng nhập tới LMS ngay bây giờ không? (Y/n): ");
   if (!testLoginAnswer || testLoginAnswer.toLowerCase() === "y") {
@@ -369,7 +398,7 @@ export async function runSetup() {
   }
 
   // 5. Save to .env with 0600 permissions and escaped values
-  saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs: existingCacheTtlMs, username, password });
+  saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs: existingCacheTtlMs, downloadDir, username, password });
   console.log(`\n🎉 Đã lưu cấu hình an toàn (permissions: 0600) vào: ${envPath}`);
 
   // 6. Define configurations for clients
