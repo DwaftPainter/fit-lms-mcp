@@ -242,3 +242,21 @@ test("MoodleClient transparently re-authenticates and retries on expired session
   assert.deepEqual(result, [{ id: 42, fullname: "Fresh course" }]);
   assert.equal(attempts, 2);
 });
+
+test("login resolves relative redirects and never forwards cookies outside the LMS", async (t) => {
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    urls.push(String(url));
+    if (urls.length === 1) return new Response("");
+    return new Response(null, { status: 303, headers: {
+      location: ["", "", "?testsession=1", "step", "//outside.invalid/private"][urls.length],
+      "set-cookie": "MoodleSession=synthetic",
+    } });
+  });
+  const provider = new AutoLoginAuthProvider({ baseUrl, username: "u", password: "p" });
+  await assert.rejects(provider.getCredentials(), { code: "AUTH_REQUIRED" });
+  assert.deepEqual(urls.map(url => new URL(url).href), [
+    `${baseUrl}/login/index.php`, `${baseUrl}/login/index.php`,
+    `${baseUrl}/login/index.php?testsession=1`, `${baseUrl}/login/step`,
+  ]);
+});
