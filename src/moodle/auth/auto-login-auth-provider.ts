@@ -24,6 +24,12 @@ export class AutoLoginAuthProvider implements AuthProvider {
     this.timeoutMs = config.timeoutMs ?? 5000;
   }
 
+  matches(config: AutoLoginConfig): boolean {
+    return this.baseUrl === config.baseUrl.replace(/\/$/, "") &&
+      this.username === config.username && this.password === config.password &&
+      this.timeoutMs === (config.timeoutMs ?? 5000);
+  }
+
   async getCredentials(): Promise<MoodleSessionCredentials> {
     if (this.cachedCredentials) {
       return this.cachedCredentials;

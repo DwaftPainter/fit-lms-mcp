@@ -260,3 +260,16 @@ test("login resolves relative redirects and never forwards cookies outside the L
     `${baseUrl}/login/index.php?testsession=1`, `${baseUrl}/login/step`,
   ]);
 });
+
+test("changing password, timeout or authentication mode retires the cached provider", () => {
+  const options = { baseUrl, username: "student", password: "old", timeoutMs: 5000 };
+  const initial = getAuthProvider(options);
+  options.password = "new";
+  const rotated = getAuthProvider(options);
+  assert.notEqual(rotated, initial);
+  options.timeoutMs = 9000;
+  const updated = getAuthProvider(options);
+  assert.notEqual(updated, rotated);
+  getAuthProvider({ baseUrl, moodleSession: "manual", moodleSesskey: "key" });
+  assert.notEqual(getAuthProvider(options), updated);
+});
