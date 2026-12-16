@@ -5,5 +5,5 @@ export interface MoodleSessionCredentials {
 
 export interface AuthProvider {
   getCredentials(): Promise<MoodleSessionCredentials>;
-  invalidate?(): void;
+  invalidate?(failed?: MoodleSessionCredentials): void;
 }

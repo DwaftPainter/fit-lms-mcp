@@ -273,3 +273,25 @@ test("changing password, timeout or authentication mode retires the cached provi
   getAuthProvider({ baseUrl, moodleSession: "manual", moodleSesskey: "key" });
   assert.notEqual(getAuthProvider(options), updated);
 });
+
+test("a late session error reuses the login refreshed by another request", async (t) => {
+  let logins = 0;
+  const provider = new AutoLoginAuthProvider({ baseUrl, username: "u", password: "p" });
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).includes("/lib/ajax/")) {
+      return options.headers.Cookie === "MoodleSession=session-1"
+        ? new Response(null, { status: 401 })
+        : Response.json([{ error: false, data: "ok" }]);
+    }
+    if (options.method === "POST") {
+      return new Response(null, { status: 303, headers: { "set-cookie": `MoodleSession=session-${++logins}` } });
+    }
+    return new Response('"sesskey":"key"');
+  });
+  const old = await provider.getCredentials();
+  const client = new MoodleClient({ baseUrl, authProvider: provider });
+  assert.equal(await client.call("test", {}), "ok");
+  provider.invalidate(old);
+  assert.equal((await provider.getCredentials()).session, "session-2");
+  assert.equal(logins, 2);
+});

@@ -44,7 +44,9 @@ export class AutoLoginAuthProvider implements AuthProvider {
     return this.cachedCredentials;
   }
 
-  invalidate(): void {
+  invalidate(failed?: MoodleSessionCredentials): void {
+    // A delayed failure from an older request must not clear a newer login.
+    if (failed && failed !== this.cachedCredentials) return;
     this.cachedCredentials = undefined;
   }
 
