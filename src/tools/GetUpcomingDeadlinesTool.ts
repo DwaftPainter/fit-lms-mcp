@@ -6,7 +6,7 @@ import { DeadlineService, UpcomingDeadlineInput, upcomingDeadlineInputSchema } f
 
 class GetUpcomingDeadlinesTool extends MCPTool<UpcomingDeadlineInput> {
   name = "get_upcoming_deadlines";
-  description = "Get assignment deadlines in the next 7 days by default, ordered by due date. Supports daysAhead, explicit from/to bounds, courseId and includePast. Calendar action events may not cover every assignment.";
+  description = "Get assignment deadlines in the next 7 days by default, ordered by due date. daysAhead counts from explicit from or now unless to is supplied. Supports courseId and includePast. Calendar action events may not cover every assignment.";
   annotations = { readOnlyHint: true, destructiveHint: false };
   schema = upcomingDeadlineInputSchema;
 
