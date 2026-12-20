@@ -24,6 +24,12 @@ export class AutoLoginAuthProvider implements AuthProvider {
     this.timeoutMs = config.timeoutMs ?? 5000;
   }
 
+  matches(config: AutoLoginConfig): boolean {
+    return this.baseUrl === config.baseUrl.replace(/\/$/, "") &&
+      this.username === config.username && this.password === config.password &&
+      this.timeoutMs === (config.timeoutMs ?? 5000);
+  }
+
   async getCredentials(): Promise<MoodleSessionCredentials> {
     if (this.cachedCredentials) {
       return this.cachedCredentials;
@@ -38,7 +44,9 @@ export class AutoLoginAuthProvider implements AuthProvider {
     return this.cachedCredentials;
   }
 
-  invalidate(): void {
+  invalidate(failed?: MoodleSessionCredentials): void {
+    // A delayed failure from an older request must not clear a newer login.
+    if (failed && failed !== this.cachedCredentials) return;
     this.cachedCredentials = undefined;
   }
 
@@ -137,12 +145,15 @@ export class AutoLoginAuthProvider implements AuthProvider {
       }
 
       // Step 3: Follow redirect chain or fetch authenticated page to obtain sesskey
-      let currentUrl = loginPostRes.headers.get("location") || `${this.baseUrl}/my/`;
+      const origin = new URL(this.baseUrl).origin;
+      let target = new URL(loginPostRes.headers.get("location") || `${this.baseUrl}/my/`, `${this.baseUrl}/login/index.php`);
       let sesskey: string | undefined;
 
       for (let redirectCount = 0; redirectCount < 4; redirectCount++) {
-        const targetUrl = new URL(currentUrl, this.baseUrl).toString();
-        const nextRes = await fetch(targetUrl, {
+        if (target.origin !== origin || target.username || target.password || !["http:", "https:"].includes(target.protocol)) {
+          throw new MoodleAuthError("Refusing an unsafe Moodle login redirect");
+        }
+        const nextRes = await fetch(target.href, {
           method: "GET",
           headers: {
             Accept: "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -163,7 +174,7 @@ export class AutoLoginAuthProvider implements AuthProvider {
           if (nextLoc.includes("/login/index.php") && !nextLoc.includes("testsession")) {
             throw new MoodleAuthError("Authentication failed: redirected to login page");
           }
-          currentUrl = nextLoc;
+          target = new URL(nextLoc, target);
           continue;
         }
 

@@ -153,7 +153,7 @@ export class MoodleClient {
         (error instanceof MoodleAuthError || error instanceof MoodleSessionKeyError) &&
         typeof this.authProvider.invalidate === "function"
       ) {
-        this.authProvider.invalidate();
+        this.authProvider.invalidate(credentials);
         const fresh = await this.credentials();
         if (fresh.session !== credentials.session || fresh.sesskey !== credentials.sesskey) {
           return await fn(fresh);

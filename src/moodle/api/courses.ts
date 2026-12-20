@@ -57,7 +57,10 @@ export async function fetchAllEnrolledCourses(
   for (let page = 0; page < 100; page++) {
     const result = await fetchCoursesPage(client, { ...options, offset, limit: 50 });
     for (const course of result.courses) courses.set(course.id, course);
-    if (!result.courses.length || result.nextoffset === 0) return [...courses.values()];
+    // A filtered page can be empty while Moodle advances past excluded courses.
+    if (result.nextoffset === 0 || (!result.courses.length && result.nextoffset === offset)) {
+      return [...courses.values()];
+    }
     if (result.nextoffset === undefined && result.courses.length < 50) return [...courses.values()];
     const next = result.nextoffset ?? offset + result.courses.length;
     if (next <= offset) throw new MoodleError("Moodle course pagination did not advance", "MOODLE_PAGINATION_ERROR");

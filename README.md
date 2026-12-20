@@ -225,9 +225,11 @@ For OpenCode, use these values as a single command array. For Codex, use them as
 | `download_announcement_attachment` | Required `discussionId` from `get_site_announcements`. Pass the attachment's exact `fileUrl` when there are multiple files. | Saves one file of up to 100 MiB and returns the local path, filename, and byte count |
 | `get_material_detail` | Required positive integers `courseId` and `courseModuleId` from `get_course_contents` | Name, type, Moodle link, and available details for File, Folder, Page, and URL modules, including file names and links, page text, or the destination URL |
 
+For `get_upcoming_deadlines`, `daysAhead` counts from `from` when supplied, otherwise from now. An explicit `to` takes precedence. Both bounds are inclusive.
+
 Moodle may log the activity view or apply its view-based completion settings when the server reads an announcement forum or material page. Material lookups read metadata and page text without downloading files or opening external destinations.
 
-Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer.
+Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer. If Moodle lists a file size, the server checks the downloaded byte count and removes the download on mismatch.
 
 Course lists and course contents are cached in memory for 15 minutes by default. Pass `bypassCache: true` to refresh from Moodle immediately after an enrollment or material change. Deadlines, submission status, announcements, and material details are fetched live.
 

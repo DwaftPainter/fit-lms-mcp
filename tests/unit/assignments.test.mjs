@@ -105,3 +105,12 @@ test("assignment tool rejects invalid course IDs before executing", async () => 
   assert.notEqual((await tool.toolCall({ params: { name: tool.name, arguments: {} } })).isError, true);
   assert.equal(calls, 1);
 });
+
+test("enrollment lookup follows advancing offsets across empty filtered pages", async t => {
+  const { service, requests } = setup(t, [
+    courses([], 50), courses([{ id: 7, fullname: "Later course" }]), page(html(table)),
+  ]);
+  const result = await service.getCourseAssignments(7);
+  assert.equal(result.length, 2);
+  assert.equal(JSON.parse(requests[1].options.body)[0].args.offset, 50);
+});
