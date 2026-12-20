@@ -95,6 +95,8 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
         response.write(fileBytes, () => response.destroy());
         return;
       }
+      if (fileMode === "short") return response.end(fileBytes.subarray(1));
+      if (fileMode === "long") response.write(fileBytes);
       response.end(fileBytes);
       return;
     }
@@ -240,7 +242,7 @@ test("stdio MCP executes canonical and compatibility tools against a local Moodl
   }
   assert.equal(new Set(paths).size, 3, "concurrent downloads use separate paths");
   const saved = (await readdir(downloadDir)).sort();
-  for (const mode of ["redirect", "html", "oversized", "interrupted"]) {
+  for (const mode of ["redirect", "html", "oversized", "interrupted", "short", "long"]) {
     fileMode = mode;
     assert.equal((await download(81, attachmentUrl)).isError, true, `must reject ${mode} responses`);
     assert.deepEqual((await readdir(downloadDir)).sort(), saved, "failure cleans up its output directory");

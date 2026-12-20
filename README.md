@@ -229,7 +229,7 @@ For `get_upcoming_deadlines`, `daysAhead` counts from `from` when supplied, othe
 
 Moodle may log the activity view or apply its view-based completion settings when the server reads an announcement forum or material page. Material lookups read metadata and page text without downloading files or opening external destinations.
 
-Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer.
+Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer. If Moodle lists a file size, the server checks the downloaded byte count and removes the download on mismatch.
 
 Course lists and course contents are cached in memory for 15 minutes by default. Pass `bypassCache: true` to refresh from Moodle immediately after an enrollment or material change. Deadlines, submission status, announcements, and material details are fetched live.
 

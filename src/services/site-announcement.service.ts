@@ -51,6 +51,9 @@ export class SiteAnnouncementService {
       directory = await mkdtemp(join(root, `announcement-${discussionId}-`));
       const path = join(directory, fileName);
       const sizeBytes = await this.client.downloadAttachment(attachment.url, path);
+      if (attachment.sizeBytes !== undefined && sizeBytes !== attachment.sizeBytes) {
+        throw new MoodleError("Downloaded file size differs from the announcement. Refresh the announcement and retry", "ATTACHMENT_SIZE_MISMATCH");
+      }
       return { discussionId, fileName, path, sizeBytes };
     } catch (error) {
       if (directory) await rm(directory, { recursive: true, force: true });
