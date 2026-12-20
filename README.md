@@ -321,7 +321,11 @@ LMS_LIVE_SMOKE=1 node --env-file=.env scripts/smoke-live.mjs
 
 Version 2.0.0 requires Node.js 22 or later; Node.js 18 and 20 are no longer supported.
 
-The `publish.yml` workflow publishes on a `v*` Git tag push or a manual workflow run. Creating a GitHub Release does not trigger a second publish. Update `package.json` and `package-lock.json` before tagging a release, and make the tag match the package version (for example, `v2.0.0`). Published npm versions cannot be reused, even after unpublishing.
+Update the version in `package.json` and `package-lock.json` on the development branch before merging into `main`. Every push to `main` runs the build and tests. If the version already exists on npm, the workflow skips publishing and release creation. A registry lookup failure stops the workflow.
+
+For a new version, the workflow publishes to npm with the `latest` tag, then creates a Git tag and GitHub Release at the exact commit that was built. Leave the version tag uncreated for this flow. If release creation fails after publishing, rerun only the failed job.
+
+A matching `v*` tag push can still publish a new version directly. Creating a GitHub Release alone does not trigger publishing.
 
 For manual runs, the `tag` input selects the npm distribution channel: `latest`, `beta`, or `next`. To publish the stable version `2.0.0` from `package.json`, select `latest`. The package version (`2.0.0`), Git tag (`v2.0.0`), and npm channel (`latest`) are separate values.
 
