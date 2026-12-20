@@ -108,3 +108,18 @@ test("deadline tool validates date formats and course IDs before executing", asy
   assert.notEqual(result.isError, true);
   assert.equal(calls, 1);
 });
+
+test("daysAhead starts at the requested date and includes the final instant", async t => {
+  t.mock.method(Date, "now", () => Date.UTC(2025, 0, 1));
+  const { service } = setup(t, [{ events: [event(1), event(2, { timestart: 1800000101 })] }, { events: [] }]);
+  const result = await service.getUpcomingDeadlines({ from: "2027-01-14T15:01:40+07:00", daysAhead: 1 });
+  assert.deepEqual(result.map(item => item.eventId), [1]);
+});
+
+test("invalid timezone offsets never bypass deadline filtering", async t => {
+  const { service, requests } = setup(t, []);
+  for (const key of ["from", "to"]) {
+    await assert.rejects(service.getUpcomingDeadlines({ [key]: "2027-01-01T00:00:00+99:00" }), { code: "INVALID_DATE_RANGE" });
+  }
+  assert.equal(requests.length, 0);
+});

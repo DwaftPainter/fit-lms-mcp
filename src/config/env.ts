@@ -6,6 +6,7 @@ export interface LmsConfig {
   baseUrl: string;
   timeoutMs: number;
   cacheTtlMs?: number;
+  downloadDir?: string;
   moodleSession?: string;
   moodleSesskey?: string;
   username?: string;
@@ -99,6 +100,8 @@ export function loadConfig(env: NodeJS.ProcessEnv = process.env): LmsConfig {
 
   const config: LmsConfig = { baseUrl, timeoutMs };
   if (cacheTtlMs !== undefined) config.cacheTtlMs = cacheTtlMs;
+  const downloadDir = env.LMS_DOWNLOAD_DIR?.trim();
+  if (downloadDir) config.downloadDir = downloadDir;
   if (moodleSession !== undefined) config.moodleSession = moodleSession;
   if (moodleSesskey !== undefined) config.moodleSesskey = moodleSesskey;
   if (username !== undefined) config.username = username;

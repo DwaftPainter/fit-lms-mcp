@@ -4,6 +4,20 @@ A Model Context Protocol (MCP) server providing authorized, read-only access to 
 
 It exposes enrolled courses, course assignments, upcoming deadlines, and course structure over stdio, with **automatic background authentication** and **interactive setup**.
 
+## Cài MCP cho Moodle LMS FIT HANU
+
+`fit-lms-mcp` kết nối Claude Code, Codex, OpenCode hoặc Antigravity với Moodle LMS của Khoa Công nghệ Thông tin, Trường Đại học Hà Nội (HANU). Sinh viên có thể xem môn học, tài liệu, bài tập và hạn nộp bằng tài khoản LMS của mình.
+
+Cài Node.js 22 trở lên rồi chạy lệnh sau để thiết lập.
+
+```bash
+npx -y fit-lms-mcp@latest setup
+```
+
+Nhập mã sinh viên và mật khẩu LMS khi được hỏi. Đến mục **Thư mục lưu tài liệu tải xuống**, gõ `:browse` rồi nhấn Enter để mở cửa sổ chọn thư mục. Bạn cũng có thể nhập đường dẫn hoặc nhấn Enter để dùng thư mục đang hiển thị. Mặc định là `~/Downloads/fit-lms`. Chọn đăng ký MCP với ứng dụng AI mà setup phát hiện, rồi khởi động lại ứng dụng. Với Codex, tự động đăng ký cần lệnh `codex` trên `PATH`.
+
+Sau khi kết nối, thử hỏi “Tuần này mình có bài tập nào sắp đến hạn?” hoặc “Cho mình xem tài liệu của môn Cơ sở dữ liệu”.
+
 ---
 
 ## 🚀 Quick Start
@@ -13,7 +27,7 @@ Requires **Node.js 22 or later**. Node.js 24 LTS is recommended. CI tests Node.j
 Run the interactive setup assistant directly with `npx`:
 
 ```bash
-npx fit-lms-mcp setup
+npx -y fit-lms-mcp@latest setup
 ```
 
 Or, from a local workspace:
@@ -26,11 +40,20 @@ npm run setup
 The interactive setup assistant will:
 
 1. Prompt for your LMS student ID and password (safely masked).
-2. Test the connection against HANU LMS immediately.
-3. Save your configuration securely with `0600` permissions to `~/.fit-lms-mcp/.env` when run via `npx`, or the workspace `.env` when run from the package root.
-4. Offer to register the MCP server with detected AI clients (**Claude Code**, **OpenCode**, **Codex**, or **Antigravity**). For Codex, use the manual configuration below.
+2. Ask where to save downloaded materials. Type `:browse` and press Enter to open the folder picker. You can also type a path or press Enter to keep the displayed directory. The default is `~/Downloads/fit-lms`.
+3. Test the connection against HANU LMS immediately.
+4. Save your configuration securely with `0600` permissions to `~/.fit-lms-mcp/.env` when run via `npx`, or the workspace `.env` when run from the package root.
+5. Offer to register the MCP server with detected AI clients (**Claude Code**, **OpenCode**, **Codex**, or **Antigravity**). Automatic registration for Codex requires the `codex` CLI on your PATH.
 
-After running setup, you can use the MCP server directly in your AI client with `npx -y fit-lms-mcp`.
+Browsing opens an AppleScript dialog on macOS, a Windows Forms dialog on Windows, or `zenity` or `kdialog` on a Linux desktop. If you cancel or the dialog is unavailable, setup returns to terminal input.
+
+After running setup, restart your AI client. The npm configuration uses `npx -y fit-lms-mcp@latest` so npm resolves the latest stable release whenever the client starts the MCP server.
+
+### Updating an existing installation
+
+If your client already uses `fit-lms-mcp@latest`, restart it to pick up a new release. For an older `npx` entry, change the package argument to `fit-lms-mcp@latest` and restart the client. You can keep using the credentials saved by setup.
+
+If you installed the package globally, run `npm install -g fit-lms-mcp@latest` and restart your client.
 
 ---
 
@@ -52,6 +75,7 @@ For use via `npx`, create `~/.fit-lms-mcp/.env` with the settings below and rest
 | `LMS_PASSWORD` | Password for automatic login (Option 1; automatically logs in and refreshes expired sessions) |
 | `TIMEOUT_MS` | Optional request timeout in milliseconds (default: `5000`, maximum: `2147483647`) |
 | `LMS_CACHE_TTL_MS` | Optional course metadata cache lifetime in milliseconds (default `900000`, maximum `2147483647`, `0` disables caching) |
+| `LMS_DOWNLOAD_DIR` | Optional local directory for announcement downloads. Defaults to `~/Downloads/fit-lms` on the MCP server. |
 | `LMS_MOODLE_SESSION` | MoodleSession cookie value (Option 2 - Manual legacy session) |
 | `LMS_MOODLE_SESSKEY` | sesskey query parameter from the same session (Option 2 - Manual legacy session) |
 
@@ -70,7 +94,7 @@ The following examples use the credentials saved by the `npx` setup flow.
 Register via CLI:
 
 ```bash
-claude mcp add fit-lms -- npx -y fit-lms-mcp
+claude mcp add fit-lms -- npx -y fit-lms-mcp@latest
 ```
 
 Or add to `~/.claude.json`:
@@ -80,7 +104,7 @@ Or add to `~/.claude.json`:
   "mcpServers": {
     "fit-lms": {
       "command": "npx",
-      "args": ["-y", "fit-lms-mcp"]
+      "args": ["-y", "fit-lms-mcp@latest"]
     }
   }
 }
@@ -95,7 +119,7 @@ Add to `~/.config/opencode/opencode.jsonc` (or project `opencode.json`):
   "mcp": {
     "fit-lms": {
       "type": "local",
-      "command": ["npx", "-y", "fit-lms-mcp"],
+      "command": ["npx", "-y", "fit-lms-mcp@latest"],
       "enabled": true,
       "timeout": 60000
     }
@@ -108,7 +132,7 @@ Add to `~/.config/opencode/opencode.jsonc` (or project `opencode.json`):
 Register via CLI:
 
 ```bash
-codex mcp add fit-lms -- npx -y fit-lms-mcp
+codex mcp add fit-lms -- npx -y fit-lms-mcp@latest
 ```
 
 Or add to `~/.codex/config.toml`:
@@ -116,10 +140,10 @@ Or add to `~/.codex/config.toml`:
 ```toml
 [mcp_servers.fit-lms]
 command = "npx"
-args = ["-y", "fit-lms-mcp"]
+args = ["-y", "fit-lms-mcp@latest"]
 ```
 
-See the [Codex MCP documentation](https://developers.openai.com/codex/mcp/). The setup assistant currently writes a JSON configuration for Codex; use the CLI command or TOML configuration above instead.
+See the [Codex MCP documentation](https://developers.openai.com/codex/mcp/).
 
 ### 4. Antigravity
 
@@ -130,7 +154,7 @@ Add to `~/.gemini/config/mcp_config.json`:
   "mcpServers": {
     "fit-lms": {
       "command": "npx",
-      "args": ["-y", "fit-lms-mcp"]
+      "args": ["-y", "fit-lms-mcp@latest"]
     }
   }
 }
@@ -145,7 +169,7 @@ Add to `~/.cursor/mcp.json` or `.cursor/mcp.json` in your project:
   "mcpServers": {
     "fit-lms": {
       "command": "npx",
-      "args": ["-y", "fit-lms-mcp"]
+      "args": ["-y", "fit-lms-mcp@latest"]
     }
   }
 }
@@ -160,7 +184,7 @@ Add to `~/Library/Application Support/Claude/claude_desktop_config.json`:
   "mcpServers": {
     "fit-lms": {
       "command": "npx",
-      "args": ["-y", "fit-lms-mcp"]
+      "args": ["-y", "fit-lms-mcp@latest"]
     }
   }
 }
@@ -197,9 +221,15 @@ For OpenCode, use these values as a single command array. For Codex, use them as
 | `get_upcoming_deadlines` | Optional `daysAhead` (1–365, default **7**), `includePast` (default false), `from`, `to`, `courseId` | Due events sorted in ascending order by due date, with verified course module ID and direct submission link |
 | `get_course_contents` | Required positive integer `courseId` and optional boolean `bypassCache` | Course sections, module structure, activity titles, and resource metadata (excludes hidden/restricted items) |
 | `get_course_announcements` | Required positive integer `courseId`, optional zero-based `page` (default **0**) | Up to 10 visible announcements in Moodle forum order, with title, message text, discussion link, and author and timestamp when available |
+| `get_site_announcements` | Optional zero-based `page` (default **0**) | Up to 10 posts per page from the [FIT site Announcements forum](https://lms.fit.hanu.vn/mod/forum/view.php?id=1), with discussion ID, title, message text, author, timestamp, discussion link, and Moodle-hosted attachments |
+| `download_announcement_attachment` | Required `discussionId` from `get_site_announcements`. Pass the attachment's exact `fileUrl` when there are multiple files. | Saves one file of up to 100 MiB and returns the local path, filename, and byte count |
 | `get_material_detail` | Required positive integers `courseId` and `courseModuleId` from `get_course_contents` | Name, type, Moodle link, and available details for File, Folder, Page, and URL modules, including file names and links, page text, or the destination URL |
 
+For `get_upcoming_deadlines`, `daysAhead` counts from `from` when supplied, otherwise from now. An explicit `to` takes precedence. Both bounds are inclusive.
+
 Moodle may log the activity view or apply its view-based completion settings when the server reads an announcement forum or material page. Material lookups read metadata and page text without downloading files or opening external destinations.
+
+Each announcement download gets its own folder under `LMS_DOWNLOAD_DIR` so repeated downloads keep separate copies. `TIMEOUT_MS` applies to the file transfer. If Moodle lists a file size, the server checks the downloaded byte count and removes the download on mismatch.
 
 Course lists and course contents are cached in memory for 15 minutes by default. Pass `bypassCache: true` to refresh from Moodle immediately after an enrollment or material change. Deadlines, submission status, announcements, and material details are fetched live.
 
@@ -238,6 +268,8 @@ Once connected to your AI assistant, you can ask:
 - "Show all assignments and upcoming deadlines for the next 7 days."
 - "What topics and materials are in course 660?"
 - "Show the announcements for course 660."
+- "Show the latest announcements on the FIT LMS homepage."
+- "Download the PDF attached to the semester registration announcement."
 - "Open the details of the exam guide listed in course 660."
 
 ---
@@ -289,7 +321,11 @@ LMS_LIVE_SMOKE=1 node --env-file=.env scripts/smoke-live.mjs
 
 Version 2.0.0 requires Node.js 22 or later; Node.js 18 and 20 are no longer supported.
 
-The `publish.yml` workflow publishes on a `v*` Git tag push or a manual workflow run. Creating a GitHub Release does not trigger a second publish. Update `package.json` and `package-lock.json` before tagging a release, and make the tag match the package version (for example, `v2.0.0`). Published npm versions cannot be reused, even after unpublishing.
+Update the version in `package.json` and `package-lock.json` on the development branch before merging into `main`. Every push to `main` runs the build and tests. If the version already exists on npm, the workflow skips publishing and release creation. A registry lookup failure stops the workflow.
+
+For a new version, the workflow publishes to npm with the `latest` tag, then creates a Git tag and GitHub Release at the exact commit that was built. Leave the version tag uncreated for this flow. If release creation fails after publishing, rerun only the failed job.
+
+A matching `v*` tag push can still publish a new version directly. Creating a GitHub Release alone does not trigger publishing.
 
 For manual runs, the `tag` input selects the npm distribution channel: `latest`, `beta`, or `next`. To publish the stable version `2.0.0` from `package.json`, select `latest`. The package version (`2.0.0`), Git tag (`v2.0.0`), and npm channel (`latest`) are separate values.
 

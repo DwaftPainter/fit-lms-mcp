@@ -28,6 +28,12 @@ export interface DeadlineSummary {
   url: string | null;
 }
 
+function parseBound(value: string): number {
+  const time = Date.parse(value);
+  if (!Number.isFinite(time)) throw new MoodleError("Invalid deadline date", "INVALID_DATE_RANGE");
+  return time;
+}
+
 export class DeadlineService {
   constructor(private readonly client: MoodleClient, private readonly baseUrl: string) {}
 
@@ -35,7 +41,7 @@ export class DeadlineService {
     const now = Date.now();
     const deadlines = await this.getDeadlines({
       from: input.from ?? new Date(input.includePast ? 0 : now).toISOString(),
-      to: input.to ?? new Date(now + (input.daysAhead ?? 7) * 86400000).toISOString(),
+      to: input.to ?? new Date((input.from === undefined ? now : parseBound(input.from)) + (input.daysAhead ?? 7) * 86400000).toISOString(),
       courseId: input.courseId,
     });
     return deadlines.map(deadline => ({
@@ -45,8 +51,8 @@ export class DeadlineService {
   }
 
   async getDeadlines(input: DeadlineInput = {}): Promise<DeadlineSummary[]> {
-    const from = input.from ? Date.parse(input.from) : Date.now();
-    const to = input.to ? Date.parse(input.to) : Infinity;
+    const from = input.from === undefined ? Date.now() : parseBound(input.from);
+    const to = input.to === undefined ? Infinity : parseBound(input.to);
     if (from > to) throw new MoodleError("from must be before or equal to to", "INVALID_DATE_RANGE");
     const deadlines: DeadlineSummary[] = [];
     const seen = new Set<number>();

@@ -242,3 +242,56 @@ test("MoodleClient transparently re-authenticates and retries on expired session
   assert.deepEqual(result, [{ id: 42, fullname: "Fresh course" }]);
   assert.equal(attempts, 2);
 });
+
+test("login resolves relative redirects and never forwards cookies outside the LMS", async (t) => {
+  const urls = [];
+  t.mock.method(globalThis, "fetch", async url => {
+    urls.push(String(url));
+    if (urls.length === 1) return new Response("");
+    return new Response(null, { status: 303, headers: {
+      location: ["", "", "?testsession=1", "step", "//outside.invalid/private"][urls.length],
+      "set-cookie": "MoodleSession=synthetic",
+    } });
+  });
+  const provider = new AutoLoginAuthProvider({ baseUrl, username: "u", password: "p" });
+  await assert.rejects(provider.getCredentials(), { code: "AUTH_REQUIRED" });
+  assert.deepEqual(urls.map(url => new URL(url).href), [
+    `${baseUrl}/login/index.php`, `${baseUrl}/login/index.php`,
+    `${baseUrl}/login/index.php?testsession=1`, `${baseUrl}/login/step`,
+  ]);
+});
+
+test("changing password, timeout or authentication mode retires the cached provider", () => {
+  const options = { baseUrl, username: "student", password: "old", timeoutMs: 5000 };
+  const initial = getAuthProvider(options);
+  options.password = "new";
+  const rotated = getAuthProvider(options);
+  assert.notEqual(rotated, initial);
+  options.timeoutMs = 9000;
+  const updated = getAuthProvider(options);
+  assert.notEqual(updated, rotated);
+  getAuthProvider({ baseUrl, moodleSession: "manual", moodleSesskey: "key" });
+  assert.notEqual(getAuthProvider(options), updated);
+});
+
+test("a late session error reuses the login refreshed by another request", async (t) => {
+  let logins = 0;
+  const provider = new AutoLoginAuthProvider({ baseUrl, username: "u", password: "p" });
+  t.mock.method(globalThis, "fetch", async (url, options) => {
+    if (String(url).includes("/lib/ajax/")) {
+      return options.headers.Cookie === "MoodleSession=session-1"
+        ? new Response(null, { status: 401 })
+        : Response.json([{ error: false, data: "ok" }]);
+    }
+    if (options.method === "POST") {
+      return new Response(null, { status: 303, headers: { "set-cookie": `MoodleSession=session-${++logins}` } });
+    }
+    return new Response('"sesskey":"key"');
+  });
+  const old = await provider.getCredentials();
+  const client = new MoodleClient({ baseUrl, authProvider: provider });
+  assert.equal(await client.call("test", {}), "ok");
+  provider.invalidate(old);
+  assert.equal((await provider.getCredentials()).session, "session-2");
+  assert.equal(logins, 2);
+});

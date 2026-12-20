@@ -5,7 +5,8 @@ import path from "node:path";
 import os from "node:os";
 import readline from "node:readline";
 import { fileURLToPath } from "node:url";
-import { execSync } from "node:child_process";
+import childProcess, { execSync } from "node:child_process";
+import { pickNativePath } from "./native-path-picker.mjs";
 
 export function serializeEnvValue(val) {
   const str = String(val ?? "");
@@ -148,6 +149,20 @@ export function updateJsonConfigFile(configPath, serverConfig, key = "mcpServers
   }
 }
 
+function registerCodexMcp({ command, args }) {
+  const options = { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] };
+  try {
+    const servers = JSON.parse(childProcess.execFileSync("codex", ["mcp", "list", "--json"], options));
+    const hasFitLms = servers.some(server => server.name === "fit-lms");
+    const hasLegacyLms = servers.some(server => server.name === "hanu-lms");
+    const name = !hasFitLms && hasLegacyLms ? "hanu-lms" : "fit-lms";
+    childProcess.execFileSync("codex", ["mcp", "add", name, "--", command, ...args], options);
+    return true;
+  } catch {
+    return false;
+  }
+}
+
 export function askText(question) {
   return new Promise((resolve) => {
     const rl = readline.createInterface({
@@ -216,11 +231,14 @@ export function ask(question, isPassword = false) {
   return isPassword ? askPassword(question) : askText(question);
 }
 
-export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, username, password }) {
+export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, downloadDir, username, password }) {
+  // Node interprets backslash escapes in double-quoted .env values.
+  const storedDownloadDir = os.platform() === "win32" ? downloadDir?.replaceAll("\\", "/") : downloadDir;
   const envContent = [
     `LMS_BASE_URL=${serializeEnvValue(baseUrl)}`,
     `TIMEOUT_MS=${serializeEnvValue(timeoutMs)}`,
     ...(cacheTtlMs === undefined ? [] : [`LMS_CACHE_TTL_MS=${serializeEnvValue(cacheTtlMs)}`]),
+    ...(storedDownloadDir === undefined ? [] : [`LMS_DOWNLOAD_DIR=${serializeEnvValue(storedDownloadDir)}`]),
     "",
     "# Auto-login credentials",
     `LMS_USERNAME=${serializeEnvValue(username)}`,
@@ -234,6 +252,26 @@ export function saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs, username,
   } catch {
     // Ignore on filesystems without POSIX permissions
   }
+}
+
+async function askDownloadDirectory(existingDownloadDir) {
+  const defaultDownloadDir = path.join(os.homedir(), "Downloads", "fit-lms");
+  const prompt = `5. Thư mục lưu tài liệu tải xuống [${existingDownloadDir ?? defaultDownloadDir}]`;
+  console.log("\nGõ :browse rồi nhấn Enter để mở cửa sổ chọn thư mục.");
+  console.log("Bạn cũng có thể nhập đường dẫn hoặc nhấn Enter để dùng thư mục đang hiển thị.");
+  let input = await ask(`${prompt}: `);
+  if (input === ":browse") {
+    const result = await pickNativePath("directory");
+    if (result.status === "selected") return result.path;
+    const messages = {
+      cancelled: "Đã hủy chọn thư mục.",
+      unavailable: "Không mở được hộp thoại chọn thư mục.",
+      invalid: "Thư mục đã chọn không còn khả dụng.",
+    };
+    console.log(`${messages[result.status]} Nhập đường dẫn hoặc nhấn Enter để giữ thư mục hiện tại.`);
+    input = await ask(`${prompt}: `);
+  }
+  return input ? path.resolve(input.replace(/^~(?:\/|\\|$)/, () => os.homedir() + path.sep)) : existingDownloadDir;
 }
 
 export async function runSetup() {
@@ -277,6 +315,7 @@ export async function runSetup() {
   let existingUsername = "";
   let existingTimeout = "5000";
   let existingCacheTtlMs;
+  let existingDownloadDir;
 
   if (fs.existsSync(envPath)) {
     try {
@@ -285,6 +324,7 @@ export async function runSetup() {
       if (parsed.LMS_USERNAME) existingUsername = parsed.LMS_USERNAME;
       if (parsed.TIMEOUT_MS) existingTimeout = parsed.TIMEOUT_MS;
       existingCacheTtlMs = parsed.LMS_CACHE_TTL_MS;
+      existingDownloadDir = parsed.LMS_DOWNLOAD_DIR?.trim() || undefined;
     } catch {
       // Ignore read errors
     }
@@ -298,6 +338,7 @@ export async function runSetup() {
         if (parsed.LMS_USERNAME) existingUsername = parsed.LMS_USERNAME;
         if (parsed.TIMEOUT_MS) existingTimeout = parsed.TIMEOUT_MS;
         existingCacheTtlMs = parsed.LMS_CACHE_TTL_MS;
+        existingDownloadDir = parsed.LMS_DOWNLOAD_DIR?.trim() || undefined;
       } catch {
         // Ignore read errors
       }
@@ -327,6 +368,8 @@ export async function runSetup() {
   const timeoutInput = await ask(`4. Request Timeout ms [${existingTimeout}]: `);
   const timeoutMs = timeoutInput || existingTimeout;
 
+  const downloadDir = await askDownloadDirectory(existingDownloadDir);
+
   // 4. Test login if requested
   const testLoginAnswer = await ask("\nBạn có muốn kiểm tra đăng nhập tới LMS ngay bây giờ không? (Y/n): ");
   if (!testLoginAnswer || testLoginAnswer.toLowerCase() === "y") {
@@ -355,7 +398,7 @@ export async function runSetup() {
   }
 
   // 5. Save to .env with 0600 permissions and escaped values
-  saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs: existingCacheTtlMs, username, password });
+  saveEnvFile(envPath, { baseUrl, timeoutMs, cacheTtlMs: existingCacheTtlMs, downloadDir, username, password });
   console.log(`\n🎉 Đã lưu cấu hình an toàn (permissions: 0600) vào: ${envPath}`);
 
   // 6. Define configurations for clients
@@ -366,22 +409,17 @@ export async function runSetup() {
       }
     : {
         command: "npx",
-        args: ["-y", "fit-lms-mcp"],
+        args: ["-y", "fit-lms-mcp@latest"],
       };
 
-  const openCodeConfig = isLocalDev
-    ? {
-        type: "local",
-        command: [nodePath, `--env-file=${envPath}`, distIndexPath],
-        enabled: true,
-        timeout: 60000,
-      }
-    : {
-        type: "local",
-        command: ["npx", "-y", "fit-lms-mcp"],
-        enabled: true,
-        timeout: 60000,
-      };
+  const mcpCommand = [mcpServerConfig.command, ...mcpServerConfig.args];
+  const openCodeConfig = {
+    type: "local",
+    command: mcpCommand,
+    enabled: true,
+    timeout: 60000,
+  };
+  const codexConfigPath = path.join(process.env.CODEX_HOME || path.join(os.homedir(), ".codex"), "config.toml");
 
   // 7. Auto-detect and configure: Claude Code, OpenCode, Codex, Antigravity
   console.log("\n-------------------------------------------------");
@@ -413,18 +451,9 @@ export async function runSetup() {
     },
     {
       name: "Codex",
-      detect: () => {
-        const dir = path.join(os.homedir(), ".codex");
-        const altDir = path.join(os.homedir(), ".config/codex");
-        return fs.existsSync(dir) || fs.existsSync(altDir);
-      },
-      getConfigPath: () => {
-        const dir = path.join(os.homedir(), ".codex");
-        if (fs.existsSync(path.join(dir, "mcp.json"))) return path.join(dir, "mcp.json");
-        return path.join(dir, "config.json");
-      },
-      key: "mcpServers",
-      getConfig: () => mcpServerConfig,
+      detect: () => fs.existsSync(path.dirname(codexConfigPath)) || fs.existsSync(path.join(os.homedir(), ".config/codex")),
+      getConfigPath: () => codexConfigPath,
+      register: () => registerCodexMcp(mcpServerConfig),
     },
     {
       name: "Antigravity",
@@ -445,7 +474,9 @@ export async function runSetup() {
       const targetPath = client.getConfigPath();
       const answer = await ask(`Phát hiện ${client.name} (${targetPath}).\n  👉 Tự động đăng ký MCP vào ${client.name}? (Y/n): `);
       if (!answer || answer.toLowerCase() === "y") {
-        const ok = updateJsonConfigFile(targetPath, client.getConfig(), client.key);
+        const ok = client.register
+          ? client.register()
+          : updateJsonConfigFile(targetPath, client.getConfig(), client.key);
         if (ok) {
           console.log(`  ✅ Đã đăng ký thành công vào: ${targetPath}\n`);
         } else {
@@ -464,9 +495,7 @@ export async function runSetup() {
   console.log("   Cấu hình MCP cho các AI Client (Copy thủ công)");
   console.log("=================================================\n");
 
-  const cliExample = isLocalDev
-    ? `claude mcp add fit-lms -- ${nodePath} --env-file=${envPath} ${distIndexPath}`
-    : `claude mcp add fit-lms -- npx -y fit-lms-mcp`;
+  const cliExample = `claude mcp add fit-lms -- ${mcpCommand.join(" ")}`;
 
   console.log("1. Claude Code:");
   console.log(`   Lệnh CLI: ${cliExample}`);
@@ -476,8 +505,10 @@ export async function runSetup() {
   console.log("\n2. OpenCode (~/.config/opencode/opencode.jsonc):");
   console.log(JSON.stringify({ mcp: { "fit-lms": openCodeConfig } }, null, 2));
 
-  console.log("\n3. Codex (~/.codex/config.json):");
-  console.log(JSON.stringify({ mcpServers: { "fit-lms": mcpServerConfig } }, null, 2));
+  console.log(`\n3. Codex (${codexConfigPath}):`);
+  console.log("[mcp_servers.fit-lms]");
+  console.log(`command = ${JSON.stringify(mcpServerConfig.command)}`);
+  console.log(`args = ${JSON.stringify(mcpServerConfig.args)}`);
 
   console.log("\n4. Antigravity (~/.gemini/config/mcp_config.json):");
   console.log(JSON.stringify({ mcpServers: { "fit-lms": mcpServerConfig } }, null, 2));

@@ -8,6 +8,8 @@ import GetCourseContentsTool from "../tools/GetCourseContentsTool.js";
 import GetAssignmentDetailTool from "../tools/GetAssignmentDetailTool.js";
 import GetCourseAnnouncementsTool from "../tools/GetCourseAnnouncementsTool.js";
 import GetMaterialDetailTool from "../tools/GetMaterialDetailTool.js";
+import GetSiteAnnouncementsTool from "../tools/GetSiteAnnouncementsTool.js";
+import DownloadAnnouncementAttachmentTool from "../tools/DownloadAnnouncementAttachmentTool.js";
 
 export function createServer(config?: MCPServerConfig): MCPServer {
   const server = new MCPServer({
@@ -25,6 +27,8 @@ export function createServer(config?: MCPServerConfig): MCPServer {
   server.addTool(GetAssignmentDetailTool);
   server.addTool(GetCourseAnnouncementsTool);
   server.addTool(GetMaterialDetailTool);
+  server.addTool(GetSiteAnnouncementsTool);
+  server.addTool(DownloadAnnouncementAttachmentTool);
 
   return server;
 }

@@ -2,6 +2,7 @@ name: Publish to npm
 
 on:
   push:
+    branches: [main]
     tags:
       - 'v*'
   workflow_dispatch:
@@ -16,6 +17,10 @@ on:
           - beta
           - next
 
+concurrency:
+  group: publish-npm
+  cancel-in-progress: false
+
 jobs:
   publish:
     name: Build, Test & Publish to npm Registry
@@ -24,6 +29,9 @@ jobs:
       contents: read
       id-token: write
 
+    outputs:
+      version: ${{ steps.check.outputs.version }}
+      published: ${{ steps.publish.outcome }}
     steps:
       - name: Checkout repository
         uses: actions/checkout@v6
@@ -47,7 +55,53 @@ jobs:
       - name: Run test suite
         run: npm test
 
+      - name: Check package version on npm
+        id: check
+        shell: bash
+        run: |
+          version=$(node -p 'require("./package.json").version')
+          if [[ "$GITHUB_REF_TYPE" == tag && "$GITHUB_REF_NAME" != "v$version" ]]; then
+            echo "Tag does not match package version $version" >&2
+            exit 1
+          fi
+          versions=$(npm view fit-lms-mcp versions --json --prefer-online)
+          exists=$(jq -r --arg v "$version" '
+            if type == "array" and length > 0 then index($v) != null
+            else error("Unexpected npm version list") end' <<< "$versions")
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          if [[ "$exists" == true ]]; then
+            echo "Skipping already published fit-lms-mcp@$version"
+          elif [[ "$exists" == false ]]; then
+            if [[ "$GITHUB_REF" == refs/heads/main ]]; then
+              tags=$(git ls-remote --tags origin "refs/tags/v$version")
+              if [[ -n "$tags" ]]; then
+                echo "Tag v$version already exists. Check its target before publishing." >&2
+                exit 1
+              fi
+            fi
+            echo "publish=true" >> "$GITHUB_OUTPUT"
+          else
+            exit 1
+          fi
+
       - name: Publish to npm Registry
+        id: publish
+        if: steps.check.outputs.publish == 'true'
         run: npm publish --access public --tag "$NPM_TAG"
         env:
           NPM_TAG: ${{ inputs.tag || 'latest' }}
+
+  release:
+    needs: publish
+    if: github.ref == 'refs/heads/main' && needs.publish.outputs.published == 'success'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Create version tag and GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.publish.outputs.version }}
+        run: |
+          gh release create "v$VERSION" --repo "$GITHUB_REPOSITORY" \
+            --target "$GITHUB_SHA" --title "v$VERSION" --generate-notes
